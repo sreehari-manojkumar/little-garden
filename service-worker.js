@@ -1,8 +1,9 @@
-const CACHE_NAME = "little-garden-v2";
+const CACHE_NAME = "little-garden-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
+  "./icon-180.png",
   "./icon-192.png",
   "./icon-512.png"
 ];
@@ -28,22 +29,39 @@ self.addEventListener("activate", function (event) {
   self.clients.claim();
 });
 
+function saveToCache(request, response) {
+  if (response && response.status === 200 && response.type === "basic") {
+    var copy = response.clone();
+    caches.open(CACHE_NAME).then(function (cache) { cache.put(request, copy); });
+  }
+  return response;
+}
+
 self.addEventListener("fetch", function (event) {
-  if (event.request.method !== "GET") return;
-  event.respondWith(
-    caches.match(event.request).then(function (cached) {
-      if (cached) return cached;
-      return fetch(event.request).then(function (response) {
-        if (response && response.status === 200 && response.type === "basic") {
-          var responseClone = response.clone();
-          caches.open(CACHE_NAME).then(function (cache) {
-            cache.put(event.request, responseClone);
+  var request = event.request;
+  if (request.method !== "GET") return;
+
+  // The page itself: try the network first so updates show up straight away,
+  // and fall back to the cached copy when offline.
+  if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request)
+        .then(function (response) { return saveToCache(request, response); })
+        .catch(function () {
+          return caches.match(request).then(function (cached) {
+            return cached || caches.match("./index.html");
           });
-        }
-        return response;
-      }).catch(function () {
-        // offline and not cached - nothing we can do for this asset
-        return cached;
+        })
+    );
+    return;
+  }
+
+  // Icons, manifest and other files: cache first, network if missing.
+  event.respondWith(
+    caches.match(request).then(function (cached) {
+      if (cached) return cached;
+      return fetch(request).then(function (response) {
+        return saveToCache(request, response);
       });
     })
   );
